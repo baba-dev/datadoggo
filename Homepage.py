@@ -130,10 +130,37 @@ if not country_name:
 # Use the country name selected by the user to create the final message
 st.success("Currently analyzing country: %s" % country_name)
 
-#Generate a query to create a df as per our search input.
+# Generate a query to create a df as per our search input. The display name is
+# only used to find the geographic record; datasets are joined by ISO code.
 statDf = geoData.query("`Country Name` == @country_name")
-gdpDf  = gdpData.query("`Country Name` == @country_name")
-pivoted_gdpDf = gdpDf.set_index('Country Name').T
+
+if len(statDf.index) != 1:
+    st.error(
+        f"Country profile data for {country_name} is unavailable or ambiguous. "
+        "Please select another country."
+    )
+    st.stop()
+
+country = statDf.iloc[0]
+if pd.isna(country["ISO_Code"]) or not str(country["ISO_Code"]).strip():
+    st.error(
+        f"Country profile data for {country_name} has no usable ISO identifier. "
+        "Please select another country."
+    )
+    st.stop()
+
+ISO_Code = str(country["ISO_Code"]).strip()
+gdpDf = gdpData.query("ISO_Code == @ISO_Code")
+
+# A missing GDP row (or a row without numeric history) must not prevent the
+# geographic and demographic portions of the profile from rendering.
+if gdpDf.empty:
+    gdp_history = pd.Series(dtype="float64")
+else:
+    gdp_year_columns = [column for column in gdpDf.columns if column.isdigit()]
+    gdp_history = pd.to_numeric(
+        gdpDf.iloc[0][gdp_year_columns], errors="coerce"
+    ).dropna()
 
 #Variable generation
 
@@ -144,22 +171,21 @@ totalMass  = int(geoData["Surface area (km2)"].sum())
 
 ## GeoDataset - From the Second (Query Based) Dataframe :
 
-CountryCode= str(statDf["Code"].values[0])
-Continent  = str(statDf["Continent"].values[0])  #Returns First Value of new DF
-Region     = str(statDf["Region"].values[0])
-Language   = str(statDf["Language"].values[0])
-Population = int(statDf["Population (2022)"].values[0])
-landMass   = int(statDf["Surface area (km2)"].values[0])
-capital    = str(statDf["Capital"].values[0])
-nationType = str(statDf["Nation Type"].values[0])
-UniversalCurrency = str(statDf["Universal Currency"].values[0])
-nationGDP  = str(statDf["GDP million US$"].values[0])
-gdpGrowth  = str(statDf["GDP growth %"].values[0])
-gdpCapita  = str(statDf["GDP/capita US$"].values[0])
-tradeBalance=str(statDf["Trade: Balance (million US$)"].values[0])
-mainExport = str(statDf["Country Main Export"].values[0])
-globalRank = str(statDf["Rank"].values[0])
-ISO_Code   = str(statDf['ISO_Code'].values[0])
+CountryCode = str(country["Code"])
+Continent = str(country["Continent"])
+Region = str(country["Region"])
+Language = str(country["Language"])
+Population = int(country["Population (2022)"])
+landMass = int(country["Surface area (km2)"])
+capital = str(country["Capital"])
+nationType = str(country["Nation Type"])
+UniversalCurrency = str(country["Universal Currency"])
+nationGDP = str(country["GDP million US$"])
+gdpGrowth = str(country["GDP growth %"])
+gdpCapita = str(country["GDP/capita US$"])
+tradeBalance = str(country["Trade: Balance (million US$)"])
+mainExport = str(country["Country Main Export"])
+globalRank = str(country["Rank"])
 
 ### Methods and Functions :
 
@@ -219,8 +245,8 @@ def imgLoderfunc(country_name: str) -> str:
 #The Big Map Thing
 
 def get_country_coordinates(ISO_Code):
-    lat = statDf['Latitude'].values[0]
-    lon = statDf['Longitude'].values[0]
+    lat = country['Latitude']
+    lon = country['Longitude']
     return lat, lon
 
 lat, lon = get_country_coordinates(ISO_Code)
@@ -419,7 +445,10 @@ with gridD1:
     )
 
 with gridD2:
-        st.area_chart(pivoted_gdpDf)
+        if gdp_history.empty:
+            st.info(f"GDP history is not available for {country_name}.")
+        else:
+            st.area_chart(gdp_history)
 
 colored_header(
     label=country_name+ " Nation Population Stats",
@@ -431,13 +460,13 @@ gridE1, gridE2 = st.columns([2, 3])
 
 with gridE1:
     happinesscard = card(
-        title=(f"{statDf['Happiness Rank'].values[0]}"),
-        text=(f"Is the Happiness Rank of {country_name} with {statDf['Urban population %'].values[0]}% Urban Population"),
+        title=(f"{country['Happiness Rank']}"),
+        text=(f"Is the Happiness Rank of {country_name} with {country['Urban population %']}% Urban Population"),
         image=imgLoderfunc(capital),
     )
     st.subheader(f"{country_name} Details")
-    st.write(f" Independence Status: {statDf['Independent'].values[0]} || Obtained Freedom in: {str(statDf['Independence Year'].values[0])}")
-    st.write(f" It is a {statDf['Governence'].values[0]} with {statDf['Leader'].values[0]} as last known Leader. It is placed under WHO Region of {statDf['WHO Regions'].values[0]}")
+    st.write(f" Independence Status: {country['Independent']} || Obtained Freedom in: {str(country['Independence Year'])}")
+    st.write(f" It is a {country['Governence']} with {country['Leader']} as last known Leader. It is placed under WHO Region of {country['WHO Regions']}")
        
 with gridE2:
     
