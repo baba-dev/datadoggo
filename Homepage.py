@@ -11,6 +11,7 @@ from streamlit_extras.colored_header import colored_header
 import pixabay
 import plotly.express as px
 import matplotlib.pyplot as plt
+from requests.exceptions import RequestException
 
 
 st.set_page_config(
@@ -189,6 +190,15 @@ globalRank = str(country["Rank"])
 
 ### Methods and Functions :
 
+REMOTE_IMAGE_FALLBACK = "./media/logo.png"
+
+
+def country_summary_fallback(country_name: str) -> str:
+    return (
+        f"A remote summary for {country_name} is currently unavailable. "
+        "The country data shown below is still available."
+    )
+
 @st.experimental_memo
 def imgpath_gen(CountryCode):
     imgpath = ("./media/flags/%s.png" % (CountryCode.lower()))  
@@ -200,9 +210,17 @@ def imgpath_gen(CountryCode):
 
 @st.experimental_memo
 def get_country_page(country_name):
-  # Check if the country name exists in Wikipedia
-    page_summary = wikipedia.summary(country_name, sentences=4)
-    return page_summary
+    try:
+        return wikipedia.summary(country_name, sentences=4)
+    except (
+        wikipedia.exceptions.DisambiguationError,
+        wikipedia.exceptions.PageError,
+        wikipedia.exceptions.HTTPTimeoutError,
+        RequestException,
+        ConnectionError,
+        TimeoutError,
+    ):
+        return country_summary_fallback(country_name)
 
 @st.experimental_memo
 def population_percentage(x: int,y: int) -> str:
@@ -228,19 +246,29 @@ initial_dir = os.getcwd()
 @st.experimental_memo
 def imgLoderfunc(country_name: str) -> str:
     try:
-        px = pixabay.core(st.secrets["pxkey"])   # Enter your pixabay API Key Here (by replacing the #) !
+        pixabay_key = st.secrets.get("pxkey")
+    except Exception:
+        # Streamlit can also raise a configuration error when no secrets file exists.
+        return REMOTE_IMAGE_FALLBACK
+
+    if not pixabay_key:
+        return REMOTE_IMAGE_FALLBACK
+
+    try:
+        pixabay_client = pixabay.core(pixabay_key)
         # Use the 'query' method to search for images with the given query
-        results = px.query(country_name)
+        results = pixabay_client.query(country_name)
         # Check if there are any search results
         # print(results[0].getPageURL())
         if not results:
-            return "https://cdn.pixabay.com/photo/2022/11/07/18/33/hibiscus-7577002_960_720.jpg"
+            return REMOTE_IMAGE_FALLBACK
         # Get the first result from the search
         first_result = results[0].getLargeImageURL()
         # Return the URL of the image
-        return first_result
-    except Exception as e:
-        return "An error occurred: {}".format(str(e))
+        return first_result or REMOTE_IMAGE_FALLBACK
+    except Exception:
+        # The dataset-backed page should remain usable if Pixabay is unavailable.
+        return REMOTE_IMAGE_FALLBACK
 
 #The Big Map Thing
 
@@ -367,7 +395,10 @@ with gridA4:
 gridB1, gridB2 = st.columns([8, 2])
 
 with gridB1:
-    st.write(get_country_page(country_name))
+    country_summary = get_country_page(country_name)
+    if country_summary == country_summary_fallback(country_name):
+        st.warning("The Wikipedia summary is unavailable; dataset-backed country details remain available.")
+    st.write(country_summary)
 
 with gridB2:
     st.image(imgpath_gen(CountryCode))
@@ -379,27 +410,32 @@ colored_header(
     color_name="violet-70",
 )
 
+country_image = imgLoderfunc(country_name)
+capital_image = imgLoderfunc(capital)
+if REMOTE_IMAGE_FALLBACK in (country_image, capital_image):
+    st.info("Remote country imagery is unavailable, so a local placeholder is being used.")
+
 gridC1, gridC2, gridC3 = st.columns(3)
 
 with gridC1: 
     acapitalstat = card(
         title=capital,
         text=(country_name+" Capital."),
-        image=imgLoderfunc(country_name),
+        image=country_image,
     )
 
 with gridC2:
     acapitalstat = card(
         title=UniversalCurrency,
         text=(country_name+" Currency."),
-        image=imgLoderfunc(country_name),
+        image=country_image,
     )
     
 with gridC3:
     acapitalstat = card(
         title=nationType,
         text=(country_name+" is a "+nationType+" Nation Type."),
-        image=imgLoderfunc(country_name),
+        image=country_image,
     )
 
 colored_header(
@@ -460,9 +496,9 @@ gridE1, gridE2 = st.columns([2, 3])
 
 with gridE1:
     happinesscard = card(
-        title=(f"{country['Happiness Rank']}"),
-        text=(f"Is the Happiness Rank of {country_name} with {country['Urban population %']}% Urban Population"),
-        image=imgLoderfunc(capital),
+        title=(f"{statDf['Happiness Rank'].values[0]}"),
+        text=(f"Is the Happiness Rank of {country_name} with {statDf['Urban population %'].values[0]}% Urban Population"),
+        image=capital_image,
     )
     st.subheader(f"{country_name} Details")
     st.write(f" Independence Status: {country['Independent']} || Obtained Freedom in: {str(country['Independence Year'])}")
